@@ -87,6 +87,7 @@ npm run run
 ## Use It in 30 Seconds
 
 1. Enter your Ollama endpoint (default: http://localhost:11434)
+   - if localhost does not return models, the app automatically falls back to http://100.91.161.122:11434
 2. Click Refresh models
 3. Select the models
 4. Click Start benchmark
@@ -106,6 +107,7 @@ Perfect for public repositories, benchmark sharing, and follow-up analysis.
 
 - tkinter is a system dependency (not a pip package), so Linux may require OS-level installation.
 - With a remote Ollama endpoint, displayed hardware metrics come from the client machine running the GUI.
+- After each model benchmark completes, the app now calls `ollama stop <model>` to unload the previous model from RAM before starting the next one.
 
 ## Stack
 

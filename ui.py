@@ -9,6 +9,14 @@ from typing import Dict, List, Optional
 from benchmark_runner import BenchmarkConfig, BenchmarkRunner
 from ollama_client import OllamaClient, OllamaClientError
 
+FALLBACK_OLLAMA_ENDPOINT = "http://100.91.161.122:11434"
+LOCAL_OLLAMA_ENDPOINTS = {
+    "http://localhost:11434",
+    "https://localhost:11434",
+    "http://127.0.0.1:11434",
+    "https://127.0.0.1:11434",
+}
+
 
 class BenchmarkApp(tk.Tk):
     def __init__(self):
@@ -106,7 +114,10 @@ class BenchmarkApp(tk.Tk):
             "avg_load",
             "avg_gpu",
         )
-        self.tree = ttk.Treeview(right, columns=columns, show="headings", height=20)
+        style = ttk.Style(self)
+        style.configure("Benchmark.Treeview", rowheight=32)
+
+        self.tree = ttk.Treeview(right, style="Benchmark.Treeview", columns=columns, show="headings", height=20)
         headings = {
             "rank": "#",
             "model": "Model",
@@ -163,6 +174,50 @@ class BenchmarkApp(tk.Tk):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=2)
         ttk.Entry(parent, textvariable=var, width=12).grid(row=row, column=1, sticky="e", pady=2)
 
+    def _is_local_endpoint(self, endpoint: str) -> bool:
+        return endpoint.lower().rstrip("/") in LOCAL_OLLAMA_ENDPOINTS
+
+    def _fetch_models(self, endpoint: str, timeout: float) -> tuple[List[str], str]:
+        client = OllamaClient(endpoint, timeout=timeout)
+        try:
+            models = client.list_models()
+        except OllamaClientError:
+            models = []
+
+        if models:
+            return models, endpoint
+
+        if self._is_local_endpoint(endpoint):
+            fallback = FALLBACK_OLLAMA_ENDPOINT
+            try:
+                models = OllamaClient(fallback, timeout=timeout).list_models()
+            except OllamaClientError:
+                models = []
+            if models:
+                self.status_var.set(f"Using fallback endpoint {fallback}")
+                self.endpoint_var.set(fallback)
+                return models, fallback
+
+        return models, endpoint
+
+    def _resolve_endpoint(self, endpoint: str, timeout: float) -> str:
+        if not self._is_local_endpoint(endpoint):
+            return endpoint
+
+        try:
+            OllamaClient(endpoint, timeout=timeout).list_models()
+            return endpoint
+        except OllamaClientError:
+            fallback = FALLBACK_OLLAMA_ENDPOINT
+            try:
+                OllamaClient(fallback, timeout=timeout).list_models()
+            except OllamaClientError:
+                return endpoint
+
+            self.status_var.set(f"Using fallback endpoint {fallback}")
+            self.endpoint_var.set(fallback)
+            return fallback
+
     def _set_running(self, running: bool) -> None:
         self.start_btn.config(state=tk.DISABLED if running else tk.NORMAL)
         self.stop_btn.config(state=tk.NORMAL if running else tk.DISABLED)
@@ -179,17 +234,15 @@ class BenchmarkApp(tk.Tk):
             messagebox.showerror("Missing endpoint", "Please insert endpoint, e.g. http://localhost:11434")
             return
 
-        client = OllamaClient(endpoint, timeout=30)
-        try:
-            models = client.list_models()
-        except OllamaClientError as exc:
-            messagebox.showerror("Connection error", str(exc))
+        models, used_endpoint = self._fetch_models(endpoint, timeout=30)
+        if not models:
+            messagebox.showerror("Connection error", f"Could not list models from {endpoint} or fallback endpoint.")
             return
 
         self.model_listbox.delete(0, tk.END)
         for model in models:
             self.model_listbox.insert(tk.END, model)
-        self.status_var.set(f"Loaded {len(models)} models")
+        self.status_var.set(f"Loaded {len(models)} models from {used_endpoint}")
 
     def _read_config(self) -> BenchmarkConfig:
         return BenchmarkConfig(
@@ -233,6 +286,8 @@ class BenchmarkApp(tk.Tk):
         for row in self.tree.get_children():
             self.tree.delete(row)
         self._draw_quick_chart([])
+
+        endpoint = self._resolve_endpoint(endpoint, timeout)
 
         def worker() -> None:
             client = OllamaClient(endpoint, timeout=timeout)
@@ -419,9 +474,12 @@ class BenchmarkApp(tk.Tk):
         self.chart_canvas.update_idletasks()
         width = max(500, self.chart_canvas.winfo_width())
         left_margin = 170
-        top_margin = 16
-        row_h = 18
-        gap = 4
+        top_margin = 18
+        row_h = 26
+        gap = 8
+        canvas_height = max(170, top_margin * 2 + len(items) * (row_h + gap))
+        self.chart_canvas.config(height=canvas_height)
+
         bar_max = max(100, width - left_margin - 120)
         max_tps = max(1.0, max(s.avg_tokens_per_second for s in items))
 

@@ -139,6 +139,14 @@ class BenchmarkRunner:
 
             summaries.append(self._summarize(model, model_runs))
 
+            try:
+                if on_progress:
+                    on_progress(f"Unloading model {model}...")
+                self.client.stop_model(model)
+            except OllamaClientError as exc:
+                if on_progress:
+                    on_progress(f"Warning: unable to unload {model}: {exc}")
+
         summaries.sort(key=lambda s: s.avg_tokens_per_second, reverse=True)
         return {
             "runs": all_runs,

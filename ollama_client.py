@@ -1,4 +1,5 @@
 import json
+import subprocess
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -72,3 +73,17 @@ class OllamaClient:
             body["keep_alive"] = keep_alive
 
         return self._request_json("POST", "/api/generate", payload=body)
+
+    def stop_model(self, model: str) -> None:
+        try:
+            subprocess.run(
+                ["ollama", "stop", model],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError as exc:
+            raise OllamaClientError("Ollama CLI not found. Install Ollama or ensure 'ollama' is on PATH.") from exc
+        except subprocess.CalledProcessError as exc:
+            output = exc.stderr.strip() or exc.stdout.strip()
+            raise OllamaClientError(f"Failed to stop model '{model}': {output}") from exc
